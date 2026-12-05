@@ -10,5 +10,9 @@
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "remotion": "4.0.548"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "ws": "8.23.1"
   }
 }
