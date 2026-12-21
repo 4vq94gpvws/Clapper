@@ -6,7 +6,7 @@
   "dependencies": {
     "@remotion/cli": "4.0.550",
     "@remotion/google-fonts": "4.0.550",
-    "@remotion/transitions": "4.0.549",
+    "@remotion/transitions": "4.0.550",
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "remotion": "4.0.550"
