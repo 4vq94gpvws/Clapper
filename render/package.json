@@ -9,7 +9,7 @@
     "@remotion/transitions": "4.0.550",
     "react": "19.2.9",
     "react-dom": "19.2.9",
-    "remotion": "4.0.550"
+    "remotion": "4.0.551"
   },
   "overrides": {
     "cross-spawn": "7.1.2",
