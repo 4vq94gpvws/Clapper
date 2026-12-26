@@ -80,8 +80,9 @@ def comments(project: str, status: str = "open") -> dict:
         "all": "",
     }
     with _db() as db:
-        rows = db.execute(
-            f"SELECT * FROM comments WHERE project=? {where[status]} ORDER BY at, id", (project,)
+        rows = db.execute(  # the only text put into the query is one of the three above
+            f"SELECT * FROM comments WHERE project=? {where[status]} ORDER BY at, id",  # nosec B608
+            (project,),
         ).fetchall()
     return {
         "project": project,
@@ -134,11 +135,11 @@ def add_version(
         # read the same highest number would record the same version.
         db.execute("BEGIN IMMEDIATE")
         if ids:
-            marks = ",".join("?" * len(ids))
+            marks = ",".join("?" * len(ids))  # only question marks; the ids are bound
             open_ids = {
                 r["id"]
                 for r in db.execute(
-                    f"SELECT id FROM comments WHERE project=? AND resolved_in IS NULL "
+                    f"SELECT id FROM comments WHERE project=? AND resolved_in IS NULL "  # nosec B608
                     f"AND id IN ({marks})",
                     (project, *ids),
                 )
@@ -156,7 +157,7 @@ def add_version(
         )
         if ids:
             db.execute(
-                f"UPDATE comments SET resolved_in=? WHERE project=? AND id IN ({marks})",
+                f"UPDATE comments SET resolved_in=? WHERE project=? AND id IN ({marks})",  # nosec B608
                 (number, project, *ids),
             )
     return {"ok": True, "version": number, "file": file, "changes": len(parsed), "resolved": ids}

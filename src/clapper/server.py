@@ -198,7 +198,7 @@ def http_app():
         )
     # host: mcp only accepts localhost Host headers unless it is told it listens on all
     # interfaces; behind a proxy or on a Docker network the name differs, and the token guards us.
-    app = mcp.streamable_http_app(host="0.0.0.0")
+    app = mcp.streamable_http_app(host="0.0.0.0")  # nosec B104
     return BearerAuth(app, token)
 
 
@@ -227,7 +227,8 @@ def main() -> None:
 
         uvicorn.run(
             http_app(),
-            host="0.0.0.0",
+            # The container port; the token guards it.
+            host="0.0.0.0",  # nosec B104
             port=int(os.getenv("CLAPPER_PORT", "8770")),
             log_level="info",
         )
