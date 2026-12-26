@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows
 - The server runs on the MCP Python SDK 2.x (`mcp>=2.4,<3`).
 - Network, disk and time-out failures of a tool are explained to the agent.
 - Tools can run at the same time: two first renders or two `video_version` calls no longer clash.
+- `render_status` no longer briefly reports a render as stopped while it is finishing.
 
 ## [0.1.0]
 
