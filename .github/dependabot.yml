@@ -6,6 +6,10 @@ updates:
   - package-ecosystem: npm
     directory: /render
     schedule: {interval: weekly}
+    # Remotion requires one version for all its packages, so they move in one PR.
+    groups:
+      remotion:
+        patterns: ["remotion", "@remotion/*"]
   - package-ecosystem: docker
     directory: /
     schedule: {interval: weekly}
