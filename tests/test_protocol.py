@@ -14,6 +14,8 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
+from clapper.paths import MAX_WRITE_BYTES
+
 TOOLS = {
     "doctor",
     "video_info",
@@ -111,6 +113,34 @@ def test_http_with_the_token_lists_tools(http_server):
             return {t.name for t in (await s.list_tools()).tools}
 
     assert asyncio.run(go()) == TOOLS
+
+
+def test_http_accepts_the_largest_file_write_file_promises(http_server, work):
+    # mcp refuses a request over 4 MiB with a bare 413, and JSON escaping makes code larger on
+    # the wire. Our own limit must come first, because that one tells the agent what is wrong.
+    line = '  <Text style={{ color: "white" }}>caf\u00e9</Text>\n'
+    content = line * (MAX_WRITE_BYTES // len(line.encode()))
+    content += "x" * (MAX_WRITE_BYTES - len(content.encode()))
+
+    async def go():
+        url = f"http://127.0.0.1:{http_server}/mcp"
+        headers = {"Authorization": "Bearer " + "t" * 32}
+        async with (
+            httpx2.AsyncClient(headers=headers, timeout=30) as client,
+            streamable_http_client(url, http_client=client) as (r, w),
+            ClientSession(r, w) as s,
+        ):
+            await s.initialize()
+            fits = await s.call_tool("write_file", {"path": "src/a.tsx", "content": content})
+            too_big = await s.call_tool(
+                "write_file", {"path": "src/b.tsx", "content": content + "x"}
+            )
+            return fits, too_big
+
+    fits, too_big = asyncio.run(go())
+    assert not fits.is_error, fits
+    assert (work / "default" / "src" / "a.tsx").stat().st_size == MAX_WRITE_BYTES
+    assert too_big.is_error and "too large" in too_big.content[0].text
 
 
 def test_http_accepts_other_host_names(http_server):

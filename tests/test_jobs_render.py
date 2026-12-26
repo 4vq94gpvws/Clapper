@@ -1,4 +1,6 @@
+import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -249,3 +251,85 @@ def test_a_job_whose_thread_crashes_does_not_stay_live():
     while job in jobs._LIVE and time.time() < end:
         time.sleep(0.02)
     assert job not in jobs._LIVE
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_crash_in_the_job_thread_stops_the_render_and_reports_it():
+    def broken_progress(line):
+        raise RuntimeError("bug in progress")
+
+    cleaned = []
+    root = project_dir("p")
+    job = jobs.start(
+        "p",
+        "test",
+        # The child stands for Chromium: it must stop together with the render itself.
+        [
+            sys.executable,
+            "-c",
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "open('child.pid', 'w').write(str(child.pid))\n"
+            "print('x', flush=True)\ntime.sleep(60)",
+        ],
+        cwd=root,
+        output=root / "out" / "x.mp4",
+        output_rel="out/x.mp4",
+        progress=broken_progress,
+        on_finish=lambda: cleaned.append(True),
+    )
+    state = wait("p", job)
+    assert state["status"] == "error" and "bug in progress" in state["error"]
+    assert cleaned
+    assert stopped(state["pid"]) and stopped(int((root / "child.pid").read_text()))
+
+
+def stopped(pid, seconds=5):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            os.kill(pid, 0)
+            # A killed grandchild can stay a zombie when the container has no init process.
+            if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                return True
+        except (ProcessLookupError, FileNotFoundError):
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_a_job_whose_thread_cannot_start_is_an_error_and_not_live(monkeypatch):
+    def no_threads_left(self):
+        raise RuntimeError("can't start new thread")
+
+    cleaned = []
+    root = project_dir("p")
+    job = "abcdef222222"
+    monkeypatch.setattr(threading.Thread, "start", no_threads_left)
+    with pytest.raises(ClapperError, match="can't start new thread"):
+        jobs.start(
+            "p",
+            "test",
+            [sys.executable, "-c", ""],
+            cwd=root,
+            output=root / "out" / "x.mp4",
+            output_rel="out/x.mp4",
+            on_finish=lambda: cleaned.append(True),
+            job_id=job,
+        )
+    assert job not in jobs._LIVE and cleaned
+    assert jobs.status("p", job)["status"] == "error"
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_crashed_job_ends_even_when_the_process_group_cannot_be_killed(monkeypatch):
+    def refused(pid, sig):
+        raise PermissionError(1, "Operation not permitted")
+
+    def broken_progress(line):
+        raise RuntimeError("bug in progress")
+
+    monkeypatch.setattr(jobs.os, "killpg", refused)
+    code = "import time; print('x', flush=True); time.sleep(60)"
+    state = wait("p", run(code, progress=broken_progress))
+    assert state["status"] == "error" and stopped(state["pid"])
