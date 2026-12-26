@@ -188,3 +188,64 @@ def test_cleanup_runs_before_a_job_is_reported_finished():
     )
     assert wait("p", job_id)["status"] == "done"
     assert seen["status_during_cleanup"] == "running"
+
+
+def test_a_job_that_finishes_while_status_looks_is_not_called_stopped(monkeypatch):
+    """The final state must be on disk before the job stops counting as live, and `status` must
+    look in that order too. Otherwise a finished render is briefly reported as stopped."""
+    job = "abcdef654321"
+    running = {"job": job, "status": "running", "started": time.time() - 60}
+    jobs._write("p", job, running)
+    jobs._LIVE.add(job)
+    read_text = Path.read_text
+
+    def finishes_right_after_the_read(path, **kwargs):
+        text = read_text(path, **kwargs)
+        jobs._write("p", job, {**running, "status": "done"})
+        jobs._LIVE.discard(job)
+        return text
+
+    monkeypatch.setattr(Path, "read_text", finishes_right_after_the_read)
+    assert jobs.status("p", job)["status"] == "running"
+    assert jobs.status("p", job)["status"] == "done"
+
+
+def test_a_long_render_is_still_running_during_its_cleanup():
+    root = project_dir("p")
+    (root / "out").mkdir(exist_ok=True)
+    job_id = "abcdef111111"
+    seen = []
+
+    def cleanup():
+        # As if the render took a minute: past the grace period for a job that just started.
+        state = jobs.status("p", job_id)
+        jobs._write("p", job_id, {**state, "started": time.time() - 60})
+        seen.append(jobs.status("p", job_id)["status"])
+
+    jobs.start(
+        "p",
+        "test",
+        [sys.executable, "-c", "open('out/x.mp4','wb').write(b'1')"],
+        cwd=root,
+        output=root / "out" / "x.mp4",
+        output_rel="out/x.mp4",
+        on_finish=cleanup,
+        job_id=job_id,
+    )
+    end = time.time() + 10
+    while not seen and time.time() < end:
+        time.sleep(0.02)
+    assert seen == ["running"]
+    assert wait("p", job_id)["status"] == "done"
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_job_whose_thread_crashes_does_not_stay_live():
+    def broken_progress(line):
+        raise RuntimeError("bug")
+
+    job = run("print('x')", progress=broken_progress)
+    end = time.time() + 10
+    while job in jobs._LIVE and time.time() < end:
+        time.sleep(0.02)
+    assert job not in jobs._LIVE
