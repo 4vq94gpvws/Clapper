@@ -75,7 +75,11 @@ def start(project: str, code: str, output: str, width: int = 1920, height: int =
     root = project_dir(project)
     link = root / "node_modules"
     if not link.exists():
-        link.symlink_to(modules)
+        try:
+            link.symlink_to(modules)
+        except FileExistsError:  # another render made it just now; tools run in parallel
+            if not link.exists():
+                raise
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     job_id = os.urandom(6).hex()

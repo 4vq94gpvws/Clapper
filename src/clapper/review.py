@@ -130,6 +130,9 @@ def add_version(
     parsed = _check_changes(changes or [])
     ids = sorted(set(resolved or []))
     with _db() as db:
+        # Take the write lock before reading: tools run in parallel, and two calls that both
+        # read the same highest number would record the same version.
+        db.execute("BEGIN IMMEDIATE")
         if ids:
             marks = ",".join("?" * len(ids))
             open_ids = {
