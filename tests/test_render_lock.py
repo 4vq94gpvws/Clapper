@@ -88,6 +88,38 @@ def test_semver_7_override_is_pinned_and_matches_the_lockfile():
     assert locked_7 == {overrides[SEMVER_7_OVERRIDE]}, (overrides[SEMVER_7_OVERRIDE], locked_7)
 
 
+def _is_remotion(name):
+    return name == "remotion" or name.startswith("@remotion/")
+
+
+def test_all_remotion_packages_share_one_version():
+    # Remotion requires the same version for every package; two versions side by side break
+    # renders in ways that are hard to trace.
+    wanted = {
+        name: version
+        for name, version in json.loads((RENDER / "package.json").read_text())[
+            "dependencies"
+        ].items()
+        if _is_remotion(name)
+    }
+    packages = json.loads((RENDER / "package-lock.json").read_text())["packages"]
+    locked = {
+        path: meta["version"]
+        for path, meta in packages.items()
+        if _is_remotion(path.rsplit("node_modules/", 1)[-1])
+    }
+    assert wanted and locked
+    assert len(set(wanted.values()) | set(locked.values())) == 1, (wanted, locked)
+
+
+def test_dependabot_updates_remotion_as_one_group():
+    # Without the group Dependabot opens one PR per package, and each of those mixes versions.
+    config = (ROOT / ".github" / "dependabot.yml").read_text()
+    npm = config.split("package-ecosystem: npm", 1)[1].split("package-ecosystem:", 1)[0]
+    assert "groups:" in npm, "the npm entry needs a group for the remotion packages"
+    assert '"remotion"' in npm and '"@remotion/*"' in npm, npm
+
+
 def test_lockfile_has_no_duplicate_keys():
     # json.loads keeps the last of two equal keys, so a bad merge hides an entry silently.
     duplicates = []
