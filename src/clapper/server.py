@@ -9,7 +9,7 @@ import hmac
 import os
 import sys
 
-from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.mcpserver import Image, MCPServer
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 
@@ -40,12 +40,7 @@ something does not work.
 Review comments from a human are read with video_comments; resolve them in video_version.
 """
 
-mcp = FastMCP(
-    "clapper",
-    instructions=INSTRUCTIONS,
-    host="0.0.0.0",
-    port=int(os.getenv("CLAPPER_PORT", "8770")),
-)
+mcp = MCPServer("clapper", instructions=INSTRUCTIONS)
 
 
 @mcp.tool(name="doctor")
@@ -195,7 +190,10 @@ def http_app():
             "CLAPPER_TOKEN must be set (at least 16 characters) for HTTP mode. "
             "Generate one with: openssl rand -hex 32"
         )
-    return BearerAuth(mcp.streamable_http_app(), token)
+    # host: mcp only accepts localhost Host headers unless it is told it listens on all
+    # interfaces; behind a proxy or on a Docker network the name differs, and the token guards us.
+    app = mcp.streamable_http_app(host="0.0.0.0")
+    return BearerAuth(app, token)
 
 
 def main() -> None:
@@ -221,7 +219,12 @@ def main() -> None:
     if transport == "http":
         import uvicorn
 
-        uvicorn.run(http_app(), host="0.0.0.0", port=mcp.settings.port, log_level="info")
+        uvicorn.run(
+            http_app(),
+            host="0.0.0.0",
+            port=int(os.getenv("CLAPPER_PORT", "8770")),
+            log_level="info",
+        )
     elif transport == "stdio":
         mcp.run(transport="stdio")
     else:

@@ -8,10 +8,11 @@ import sys
 import time
 
 import httpx
+import httpx2
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 
 TOOLS = {
     "doctor",
@@ -55,9 +56,9 @@ def test_stdio_lists_tools_and_runs_one(work):
 
     names, wrote, bad = asyncio.run(go())
     assert names == TOOLS
-    assert not wrote.isError and (work / "default" / "src" / "a.tsx").read_text() == "x"
+    assert not wrote.is_error and (work / "default" / "src" / "a.tsx").read_text() == "x"
     message = bad.content[0].text.lower()
-    assert bad.isError and ("outside" in message or "invalid" in message)
+    assert bad.is_error and ("outside" in message or "invalid" in message)
 
 
 @pytest.fixture
@@ -100,16 +101,40 @@ def test_http_requires_the_token(http_server):
 def test_http_with_the_token_lists_tools(http_server):
     async def go():
         url = f"http://127.0.0.1:{http_server}/mcp"
-        async with streamablehttp_client(url, headers={"Authorization": "Bearer " + "t" * 32}) as (
-            r,
-            w,
-            _,
+        headers = {"Authorization": "Bearer " + "t" * 32}
+        async with (
+            httpx2.AsyncClient(headers=headers) as client,
+            streamable_http_client(url, http_client=client) as (r, w),
+            ClientSession(r, w) as s,
         ):
-            async with ClientSession(r, w) as s:
-                await s.initialize()
-                return {t.name for t in (await s.list_tools()).tools}
+            await s.initialize()
+            return {t.name for t in (await s.list_tools()).tools}
 
     assert asyncio.run(go()) == TOOLS
+
+
+def test_http_accepts_other_host_names(http_server):
+    # Behind a TLS proxy or on a Docker network the Host header is not localhost. mcp 2 refuses
+    # that with 421 unless it is told the server listens on all interfaces; the token guards us.
+    response = httpx.post(
+        f"http://127.0.0.1:{http_server}/mcp",
+        headers={
+            "Authorization": "Bearer " + "t" * 32,
+            "Accept": "application/json, text/event-stream",
+            "Host": "clapper.example.com",
+        },
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "0"},
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
 
 
 def test_http_refuses_to_start_without_a_token(work):

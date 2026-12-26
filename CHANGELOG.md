@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows
 ## [Unreleased]
 
 - Python dependencies in the image are installed from hash-locked files.
+- The server runs on the MCP Python SDK 2.x (`mcp>=2.4,<3`).
 
 ## [0.1.0]
 
