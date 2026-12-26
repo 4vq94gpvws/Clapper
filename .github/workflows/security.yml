@@ -1,0 +1,31 @@
+# Static security scan of our own Python code. Red on every finding of medium severity or
+# higher. Low only says "subprocess is used here", which is what this server is for.
+# A false positive gets `# nosec <ID>` on its line, with the reason next to it.
+name: security
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "20 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sast:
+    name: SAST (bandit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install scanner
+        run: pip install bandit==1.9.4
+      - name: Bandit (medium severity and up)
+        run: bandit -r src --severity-level medium
