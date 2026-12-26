@@ -13,7 +13,9 @@ from pathlib import Path
 from .errors import ClapperError
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-MAX_WRITE_BYTES = 5 * 1024 * 1024
+# mcp refuses HTTP requests over 4 MiB. JSON escaping makes text larger on the wire (a quote or
+# newline takes two bytes), so stay well below that.
+MAX_WRITE_BYTES = 3 * 1024 * 1024
 
 
 def work_root() -> Path:

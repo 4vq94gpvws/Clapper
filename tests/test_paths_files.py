@@ -2,7 +2,7 @@ import pytest
 
 from clapper import files
 from clapper.errors import ClapperError
-from clapper.paths import safe
+from clapper.paths import MAX_WRITE_BYTES, safe
 
 
 @pytest.mark.parametrize("bad", ["../x", "/etc/passwd", "a/../../x", "~/x", "a\\b", "", "x\x00y"])
@@ -43,4 +43,4 @@ def test_list_hides_node_modules_and_job_state(work):
 
 def test_oversized_write_is_refused():
     with pytest.raises(ClapperError):
-        files.write_file("p", "big.txt", "x" * (5 * 1024 * 1024 + 1))
+        files.write_file("p", "big.txt", "x" * (MAX_WRITE_BYTES + 1))

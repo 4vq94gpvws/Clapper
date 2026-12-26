@@ -80,7 +80,13 @@ def start(
         args=(project, job, list(argv), cwd, output, progress, env, on_finish, state),
         daemon=True,
     )
-    thread.start()
+    try:
+        thread.start()
+    except RuntimeError as e:  # the system is out of threads
+        _fail(project, job, on_finish, state, f"could not start the render: {e}")
+        with _LOCK:
+            _LIVE.discard(job)
+        raise ClapperError(f"Could not start the render: {e}. Try again later.") from e
     return job
 
 
@@ -92,10 +98,22 @@ def _cleanup(on_finish: Callable[[], None] | None) -> None:
             pass  # a leftover temp file must not turn a finished render into an error
 
 
-def _run_live(project, job, *args) -> None:
+def _fail(project, job, on_finish, state, error: str) -> None:
+    state.update(status="error", error=error)
+    _cleanup(on_finish)
+    try:
+        _write(project, job, state)
+    except OSError:
+        pass  # disk full: `status` reports the job as stopped once it is no longer live
+
+
+def _run_live(project, job, argv, cwd, output, progress, env, on_finish, state) -> None:
     """A job stays live until its final state is on disk, also when the thread itself fails."""
     try:
-        _run(project, job, *args)
+        _run(project, job, argv, cwd, output, progress, env, on_finish, state)
+    except Exception as e:
+        _fail(project, job, on_finish, state, f"the render was stopped by an internal error: {e}")
+        raise  # keep the traceback in the server log
     finally:
         with _LOCK:
             _LIVE.discard(job)
@@ -122,9 +140,6 @@ def _run(project, job, argv, cwd, output, progress, env, on_finish, state) -> No
         _cleanup(on_finish)
         _write(project, job, state)
         return
-    state["pid"] = proc.pid
-    _write(project, job, state)
-
     timed_out = threading.Event()
 
     def _kill() -> None:
@@ -132,12 +147,14 @@ def _run(project, job, argv, cwd, output, progress, env, on_finish, state) -> No
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except OSError:
-            pass
+            proc.kill()  # no rights on the group: stop at least the render itself
 
     timer = threading.Timer(timeout_s(), _kill)
     timer.daemon = True
-    timer.start()
     try:
+        state["pid"] = proc.pid
+        _write(project, job, state)
+        timer.start()
         for line in proc.stdout:  # type: ignore[union-attr]
             line = line.rstrip()
             if not line:
@@ -150,6 +167,13 @@ def _run(project, job, argv, cwd, output, progress, env, on_finish, state) -> No
                 _write(project, job, state)
                 last_write = time.time()
         code = proc.wait()
+    except BaseException:
+        # Nobody reads the output any more: stop the render instead of leaving it running.
+        # Without a return code the process is not reaped yet, so its pid is still ours.
+        if proc.returncode is None:
+            _kill()
+            proc.wait()
+        raise
     finally:
         timer.cancel()
     tail = "\n".join(log)[-TAIL_CHARS:]
