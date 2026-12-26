@@ -1,3 +1,6 @@
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from clapper import files, review
@@ -80,3 +83,19 @@ def test_a_version_must_be_an_existing_mp4():
     files.write_file("p", "out/a.txt", "x")
     with pytest.raises(ClapperError):
         review.add_version("p", "out/a.txt")
+
+
+def test_versions_recorded_at_the_same_time_get_their_own_number():
+    # mcp 2 runs tools in worker threads, so two calls can overlap.
+    mp4()
+    review.versions("p")  # creates the database
+    count = 16
+    together = threading.Barrier(count)
+
+    def add(_):
+        together.wait()
+        return review.add_version("p", "out/v1.mp4")["version"]
+
+    with ThreadPoolExecutor(count) as pool:
+        numbers = list(pool.map(add, range(count)))
+    assert sorted(numbers) == list(range(1, count + 1))

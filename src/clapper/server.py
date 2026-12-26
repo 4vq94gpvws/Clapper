@@ -9,7 +9,7 @@ import hmac
 import os
 import sys
 
-from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.mcpserver import Image, MCPServer
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 
@@ -27,6 +27,7 @@ from . import (
     stock,
     tts,
 )
+from .errors import explained
 
 INSTRUCTIONS = """\
 Clapper makes videos. Work inside a project (default "default"); every path is relative to
@@ -40,40 +41,40 @@ something does not work.
 Review comments from a human are read with video_comments; resolve them in video_version.
 """
 
-mcp = FastMCP(
-    "clapper",
-    instructions=INSTRUCTIONS,
-    host="0.0.0.0",
-    port=int(os.getenv("CLAPPER_PORT", "8770")),
-)
+mcp = MCPServer("clapper", instructions=INSTRUCTIONS)
 
 
-@mcp.tool(name="doctor")
+def tool(name: str | None = None):
+    """Register a tool whose expected failures reach the agent with their text."""
+    return lambda fn: mcp.tool(name=name)(explained(fn))
+
+
+@tool(name="doctor")
 def doctor_tool() -> dict:
     """Check what works in this install: ffmpeg, Node, Remotion, Chromium, Blender, GPU, and
     which API keys are set (never their values). Call this first when something fails."""
     return doctor.report()
 
 
-@mcp.tool()
+@tool()
 def write_file(path: str, content: str, project: str = "default") -> dict:
     """Write a text file in the project (Remotion code, a Blender script, a JSON file)."""
     return files.write_file(project, path, content)
 
 
-@mcp.tool()
+@tool()
 def read_file(path: str, project: str = "default") -> dict:
     """Read a text file from the project."""
     return files.read_file(project, path)
 
 
-@mcp.tool()
+@tool()
 def list_files(subdir: str = "", project: str = "default") -> dict:
     """List the files in a project (or a folder of it): code, assets and rendered videos."""
     return files.list_files(project, subdir)
 
 
-@mcp.tool()
+@tool()
 def voiceover(text: str, filename: str, voice: str = "autumn", project: str = "default") -> dict:
     """Create a voice-over as public/audio/<filename>.wav. Needs GROQ_API_KEY. The default
     model is English; voices: autumn, diana, hannah, austin, daniel, troy. The result names
@@ -81,14 +82,14 @@ def voiceover(text: str, filename: str, voice: str = "autumn", project: str = "d
     return tts.voiceover(project, text, filename, voice)
 
 
-@mcp.tool(name="captions")
+@tool(name="captions")
 def captions_tool(audio_path: str, language: str = "", project: str = "default") -> dict:
     """Word-level captions for an audio file, saved next to it as <name>.captions.json.
     Needs GROQ_API_KEY. language is an optional ISO 639-1 code; empty means auto-detect."""
     return captions.transcribe(project, audio_path, language)
 
 
-@mcp.tool()
+@tool()
 def stock_image(
     query: str, filename: str, orientation: str = "landscape", project: str = "default"
 ) -> dict:
@@ -97,7 +98,7 @@ def stock_image(
     return stock.stock_image(project, query, filename, orientation)
 
 
-@mcp.tool()
+@tool()
 def render_remotion(
     code: str, output: str, width: int = 1920, height: int = 1080, project: str = "default"
 ) -> dict:
@@ -107,7 +108,7 @@ def render_remotion(
     return remotion.start(project, code, output, width, height)
 
 
-@mcp.tool()
+@tool()
 def render_blender(
     script: str, output: str, frames: int | None = None, project: str = "default"
 ) -> dict:
@@ -117,39 +118,39 @@ def render_blender(
     return blender.start(project, script, output, frames)
 
 
-@mcp.tool()
+@tool()
 def render_status(job: str, project: str = "default") -> dict:
     """Status of a render: running (with percent), done (with bytes) or error (with the end of
     the log)."""
     return jobs.status(project, job)
 
 
-@mcp.tool()
+@tool()
 def video_info(path: str, project: str = "default") -> dict:
     """Duration, resolution, codecs and audio presence of a rendered video."""
     return media.info(project, path)
 
 
-@mcp.tool()
+@tool()
 def video_frame(path: str, at: float = 0.0, project: str = "default") -> Image:
     """One frame of a video at `at` seconds, as an image you can look at. Check your render
     with this (text cut off, overlaps, empty placeholders) before telling the user it is done."""
     return Image(data=media.frame_png(project, path, at), format="png")
 
 
-@mcp.tool()
+@tool()
 def video_comment(at: float, text: str, project: str = "default") -> dict:
     """Add a review comment at a time (seconds) on the timeline of a project's video."""
     return review.add_comment(project, at, text)
 
 
-@mcp.tool()
+@tool()
 def video_comments(status: str = "open", project: str = "default") -> dict:
     """Review comments on the timeline: open, resolved or all."""
     return review.comments(project, status)
 
 
-@mcp.tool()
+@tool()
 def video_version(
     file: str,
     changes: list[dict] | None = None,
@@ -162,7 +163,7 @@ def video_version(
     return review.add_version(project, file, changes, resolved_comments)
 
 
-@mcp.tool()
+@tool()
 def video_versions(project: str = "default") -> dict:
     """All versions of a project's video with what changed in each."""
     return review.versions(project)
@@ -195,7 +196,10 @@ def http_app():
             "CLAPPER_TOKEN must be set (at least 16 characters) for HTTP mode. "
             "Generate one with: openssl rand -hex 32"
         )
-    return BearerAuth(mcp.streamable_http_app(), token)
+    # host: mcp only accepts localhost Host headers unless it is told it listens on all
+    # interfaces; behind a proxy or on a Docker network the name differs, and the token guards us.
+    app = mcp.streamable_http_app(host="0.0.0.0")
+    return BearerAuth(app, token)
 
 
 def main() -> None:
@@ -221,7 +225,12 @@ def main() -> None:
     if transport == "http":
         import uvicorn
 
-        uvicorn.run(http_app(), host="0.0.0.0", port=mcp.settings.port, log_level="info")
+        uvicorn.run(
+            http_app(),
+            host="0.0.0.0",
+            port=int(os.getenv("CLAPPER_PORT", "8770")),
+            log_level="info",
+        )
     elif transport == "stdio":
         mcp.run(transport="stdio")
     else:

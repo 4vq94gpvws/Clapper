@@ -1,5 +1,6 @@
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -118,6 +119,28 @@ def test_remotion_renders_through_a_stub_cli(tmp_path, monkeypatch, work):
     assert not list((work / "p" / "src").glob(".entry-*")) and not list(
         (work / "p" / "src").glob(".job-*")
     )
+
+
+@pytest.mark.parametrize("other_link_works", [True, False])
+def test_two_first_renders_at_once_share_the_modules_link(tmp_path, monkeypatch, other_link_works):
+    # mcp 2 runs tools in worker threads: another render can make the link just before we do.
+    modules = tmp_path / "node_modules"
+    modules.mkdir()
+    monkeypatch.setenv("CLAPPER_RENDER_MODULES", str(modules))
+    monkeypatch.setattr(jobs, "start", lambda *a, **k: "job")
+    files.write_file("p", "src/V.tsx", "x")
+    make_link = Path.symlink_to
+
+    def other_render_was_first(link, target):
+        make_link(link, target if other_link_works else tmp_path / "gone")
+        make_link(link, target)
+
+    monkeypatch.setattr(Path, "symlink_to", other_render_was_first)
+    if other_link_works:
+        assert remotion.start("p", "src/V.tsx", "out/v.mp4")["ok"]
+    else:  # a broken link is not the same as "already there"
+        with pytest.raises(FileExistsError):
+            remotion.start("p", "src/V.tsx", "out/v.mp4")
 
 
 def test_blender_without_a_binary_explains_itself(monkeypatch):

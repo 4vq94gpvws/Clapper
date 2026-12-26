@@ -82,5 +82,5 @@ def test_the_frame_tool_returns_an_image_through_mcp(clip, work):
             return await s.call_tool("video_frame", {"path": clip, "at": 0.5, "project": "p"})
 
     result = asyncio.run(go())
-    assert not result.isError and result.content[0].type == "image"
-    assert result.content[0].mimeType == "image/png"
+    assert not result.is_error and result.content[0].type == "image"
+    assert result.content[0].mime_type == "image/png"
