@@ -4,12 +4,12 @@
   "private": true,
   "description": "Remotion toolchain baked into the clapper image. Versions are pinned and locked.",
   "dependencies": {
-    "@remotion/cli": "4.0.550",
-    "@remotion/google-fonts": "4.0.550",
-    "@remotion/transitions": "4.0.550",
+    "@remotion/cli": "4.0.551",
+    "@remotion/google-fonts": "4.0.551",
+    "@remotion/transitions": "4.0.551",
     "react": "19.2.9",
     "react-dom": "19.2.9",
-    "remotion": "4.0.550"
+    "remotion": "4.0.551"
   },
   "overrides": {
     "cross-spawn": "7.1.2",
