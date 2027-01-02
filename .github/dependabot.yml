@@ -3,6 +3,10 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule: {interval: weekly}
+    # httpx2 requires exactly the matching httpcore2 version.
+    groups:
+      httpx2:
+        patterns: ["httpx2", "httpcore2"]
   - package-ecosystem: npm
     directory: /render
     schedule: {interval: weekly}
