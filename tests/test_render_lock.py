@@ -19,8 +19,9 @@ RENDER = ROOT / "render"
 MINIMUM = {
     # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh (7.1.0), GHSA-w3gc-668g-rf8f (7.1.1)
     "cross-spawn": (7, 1, 1),
-    # GHSA-37g9-w4hg-h9qr (8.23.0)
-    "ws": (8, 23, 0),
+    # GHSA-37g9-w4hg-h9qr (8.23.0), GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr (8.23.2),
+    # GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525 (8.23.4)
+    "ws": (8, 23, 4),
 }
 
 
