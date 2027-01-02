@@ -25,15 +25,17 @@ jobs:
       - run: pytest -q
       - name: Test full suite against production hashlock
         run: |
-          python -m venv .venv-locked
-          .venv-locked/bin/python -m pip install --require-hashes -r requirements.txt
-          .venv-locked/bin/python -m pip install --require-hashes -r requirements-build.txt
-          .venv-locked/bin/python -m pip install --no-deps --no-build-isolation .
+          # Keep installed third-party files outside the repository hygiene scan.
+          LOCKED_VENV="$RUNNER_TEMP/clapper-locked"
+          python -m venv "$LOCKED_VENV"
+          "$LOCKED_VENV/bin/python" -m pip install --require-hashes -r requirements.txt
+          "$LOCKED_VENV/bin/python" -m pip install --require-hashes -r requirements-build.txt
+          "$LOCKED_VENV/bin/python" -m pip install --no-deps --no-build-isolation .
           # Install only the pinned test runner, without re-resolving server dependencies.
-          .venv-locked/bin/python -m pip install --no-deps pytest==9.0.2 iniconfig==2.3.1 pluggy==1.7.0 pygments==2.21.1
-          .venv-locked/bin/python -m pip check
-          CLAPPER_PRODUCTION_LOCK=1 .venv-locked/bin/python -m pytest -q -s tests/test_locked_ci.py::test_installed_server_dependencies_match_complete_production_lock
-          CLAPPER_PRODUCTION_LOCK=1 .venv-locked/bin/python -m pytest -q -rs
+          "$LOCKED_VENV/bin/python" -m pip install --no-deps pytest==9.0.2 iniconfig==2.3.1 pluggy==1.7.0 pygments==2.21.1
+          "$LOCKED_VENV/bin/python" -m pip check
+          CLAPPER_PRODUCTION_LOCK=1 "$LOCKED_VENV/bin/python" -m pytest -q -s tests/test_locked_ci.py::test_installed_server_dependencies_match_complete_production_lock
+          CLAPPER_PRODUCTION_LOCK=1 "$LOCKED_VENV/bin/python" -m pytest -q -rs
 
   image:
     runs-on: ubuntu-latest

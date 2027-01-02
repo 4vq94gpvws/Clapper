@@ -13,15 +13,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_ci_runs_full_suite_in_separate_hashlocked_environment():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    assert "python -m venv .venv-locked" in workflow
-    assert ".venv-locked/bin/python -m pip install --require-hashes -r requirements.txt" in workflow
+    assert 'LOCKED_VENV="$RUNNER_TEMP/clapper-locked"' in workflow
+    assert 'python -m venv "$LOCKED_VENV"' in workflow
+    assert ".venv-locked" not in workflow
+    assert '"$LOCKED_VENV/bin/python" -m pip install --require-hashes -r requirements.txt' in workflow
     # Match the production wheel install; editable builds need unlocked editables.
-    assert ".venv-locked/bin/python -m pip install --no-deps --no-build-isolation ." in workflow
-    assert (
-        ".venv-locked/bin/python -m pip install --no-deps --no-build-isolation -e ." not in workflow
-    )
-    assert ".venv-locked/bin/python -m pip check" in workflow
-    assert "CLAPPER_PRODUCTION_LOCK=1 .venv-locked/bin/python -m pytest -q -rs" in workflow
+    assert '"$LOCKED_VENV/bin/python" -m pip install --no-deps --no-build-isolation .' in workflow
+    assert '"$LOCKED_VENV/bin/python" -m pip install --no-deps --no-build-isolation -e .' not in workflow
+    assert '"$LOCKED_VENV/bin/python" -m pip check' in workflow
+    assert 'CLAPPER_PRODUCTION_LOCK=1 "$LOCKED_VENV/bin/python" -m pytest -q -rs' in workflow
     # Preserve the original unconstrained dependency suite and image smoke checks.
     assert 'pip install -e ".[dev]"' in workflow
     assert "docker run --rm clapper:ci --doctor" in workflow
